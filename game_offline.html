@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Capitão Verde - Versão Offline</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 100vw;
+            height: 100vh;
+            background-color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 100%;
+            background-color: #87CEEB;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            font-size: 24px;
+            font-weight: bold;
+            color: white;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        .screen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 40px;
+            border-radius: 10px;
+            color: white;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .screen h1 {
+            font-size: 48px;
+            color: #4CAF50;
+            text-shadow: 2px 2px 0 #000;
+        }
+
+        .screen p {
+            font-size: 20px;
+        }
+
+        .instruction {
+            font-size: 16px;
+            color: #ffd700;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        button {
+            padding: 15px 30px;
+            font-size: 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui-layer">
+            <div id="score">Pontos: 0</div>
+            <div id="start-screen" class="screen">
+                <h1>Capitão Verde</h1>
+                <p>Ajude a limpar a cidade!</p>
+                <p class="instruction">Pressione ESPAÇO ou Toque para Pular</p>
+                <p class="instruction">Seta p/ Baixo para Deslizar</p>
+            </div>
+            <div id="game-over-screen" class="screen hidden">
+                <h1>Game Over</h1>
+                <p>A poluição venceu desta vez...</p>
+                <p>Lembre-se: Jogue o lixo no lixo!</p>
+                <p>Pontuação: <span id="final-score">0</span></p>
+                <p>Recorde: <span id="high-score">0</span></p>
+                <button id="restart-btn">Tentar Novamente</button>
+            </div>
+        </div>
+    </div>
+    <script>
+        class InputHandler {
+            constructor() {
+                this.keys = [];
+                this.touchY = '';
+                this.touchThreshold = 30;
+
+                window.addEventListener('keydown', e => {
+                    if ((e.code === 'ArrowDown' ||
+                        e.code === 'ArrowUp' ||
+                        e.code === 'ArrowLeft' ||
+                        e.code === 'ArrowRight' ||
+                        e.code === 'Space')
+                        && this.keys.indexOf(e.code) === -1) {
+                        this.keys.push(e.code);
+                    }
+                });
+
+                window.addEventListener('keyup', e => {
+                    if (e.code === 'ArrowDown' ||
+                        e.code === 'ArrowUp' ||
+                        e.code === 'ArrowLeft' ||
+                        e.code === 'ArrowRight' ||
+                        e.code === 'Space') {
+                        this.keys.splice(this.keys.indexOf(e.code), 1);
+                    }
+                });
+
+                window.addEventListener('touchstart', e => {
+                    this.touchY = e.changedTouches[0].pageY;
+                });
+
+                window.addEventListener('touchmove', e => {
+                    const swipeDistance = e.changedTouches[0].pageY - this.touchY;
+                    if (swipeDistance < -this.touchThreshold && this.keys.indexOf('swipe up') === -1) {
+                        this.keys.push('swipe up');
+                    } else if (swipeDistance > this.touchThreshold && this.keys.indexOf('swipe down') === -1) {
+                        this.keys.push('swipe down');
+                    }
+                });
+
+                window.addEventListener('touchend', e => {
+                    this.keys.splice(this.keys.indexOf('swipe up'), 1);
+                    this.keys.splice(this.keys.indexOf('swipe down'), 1);
+                    if (Math.abs(e.changedTouches[0].pageY - this.touchY) < this.touchThreshold) {
+                        if (this.keys.indexOf('Space') === -1) {
+                            this.keys.push('Space');
+                            setTimeout(() => {
+                                this.keys.splice(this.keys.indexOf('Space'), 1);
+                            }, 100);
+                        }
+                    }
+                });
+            }
+        }
+
+        class Background {
+            constructor(gameWidth, gameHeight) {
+                this.gameWidth = gameWidth;
+                this.gameHeight = gameHeight;
+
+                this.image = new Image();
+                this.image.src = 'assets/images/background.png';
+
+                this.groundImage = new Image();
+                this.groundImage.src = 'assets/images/ground.png';
+
+                this.x = 0;
+                this.y = 0;
+                this.width = 2400;
+                this.height = this.gameHeight;
+
+                this.speed = 0;
+                this.groundHeight = 100;
+            }
+
+            update(speed) {
+                this.speed = speed * 0.5;
+                this.x -= this.speed;
+                if (this.x < -this.width) this.x = 0;
+            }
+
+            draw(context) {
+                context.drawImage(this.image, this.x, 0, this.width, this.height);
+                context.drawImage(this.image, this.x + this.width, 0, this.width, this.height);
+            }
+
+            drawGround(context, speed) {
+                let groundX = -(Date.now() * speed * 0.05) % this.gameWidth;
+
+                if (!this.groundOffset) this.groundOffset = 0;
+                this.groundOffset -= speed;
+
+                const groundTileWidth = 512;
+                if (this.groundOffset <= -groundTileWidth) this.groundOffset += groundTileWidth;
+
+                let numTiles = Math.ceil(this.gameWidth / groundTileWidth) + 1;
+
+                for (let i = 0; i < numTiles; i++) {
+                    context.drawImage(
+                        this.groundImage,
+                        this.groundOffset + (i * groundTileWidth),
+                        this.gameHeight - this.groundHeight,
+                        groundTileWidth,
+                        this.groundHeight
+                    );
+                }
+            }
+        }
+
+        class Obstacle {
+            constructor(gameWidth, gameHeight) {
+                this.gameWidth = gameWidth;
+                this.gameHeight = gameHeight;
+                this.x = this.gameWidth;
+                this.y = this.gameHeight - 80 - 64;
+                this.width = 64;
+                this.height = 64;
+                this.speed = 0;
+                this.markedForDeletion = false;
+
+                this.image = new Image();
+                this.image.src = 'assets/images/obstacles.png?v=' + new Date().getTime();
+
+                this.type = Math.floor(Math.random() * 3); // 3 types
+
+                if (this.type === 2) { // Smoke
+                    this.y -= 100 + Math.random() * 50;
+                }
+            }
+
+            update(speed) {
+                this.x -= speed;
+                if (this.x < 0 - this.width) {
+                    this.markedForDeletion = true;
+                }
+            }
+
+            draw(context) {
+                // Original obstacles.png appears to have items laid out differently
+                // Using simple type-based selection
+                let sx = this.type * 341; // Approximate third of 1024px width
+
+                context.drawImage(
+                    this.image,
+                    sx, 0, 341, 341,
+                    this.x, this.y, this.width, this.height
+                );
+            }
+        }
+
+        class Collectible {
+            constructor(gameWidth, gameHeight) {
+                this.gameWidth = gameWidth;
+                this.gameHeight = gameHeight;
+                this.x = this.gameWidth;
+                this.y = Math.random() > 0.5 ? this.gameHeight - 150 : this.gameHeight - 80 - 64;
+
+                this.width = 64;
+                this.height = 64;
+                this.speed = 0;
+                this.markedForDeletion = false;
+
+                this.image = new Image();
+                this.image.src = 'assets/images/collectibles.png?v=' + new Date().getTime();
+
+                this.type = Math.floor(Math.random() * 2);
+            }
+
+            update(speed) {
+                this.x -= speed;
+                if (this.x < 0 - this.width) {
+                    this.markedForDeletion = true;
+                }
+            }
+
+            draw(context) {
+                let sx = this.type === 0 ? 0 : 512;
+                context.drawImage(
+                    this.image,
+                    sx, 0, 512, 512,
+                    this.x, this.y, this.width, this.height
+                );
+            }
+        }
+
+        class Player {
+            constructor(gameWidth, gameHeight) {
+                this.gameWidth = gameWidth;
+                this.gameHeight = gameHeight;
+                this.states = ['RUNNING', 'JUMPING', 'DUCKING'];
+                this.currentState = this.states[0];
+
+                this.width = 100;
+                this.height = 100;
+                this.spriteWidth = 200;
+                this.spriteHeight = 230; // Increased to include head
+
+                this.x = 100;
+                this.y = this.gameHeight - this.height - 80;
+                this.vy = 0;
+                this.weight = 1;
+
+                this.image = new Image();
+                this.image.src = 'assets/images/spritesheet.png?v=' + new Date().getTime();
+
+                this.frameX = 0;
+                this.maxFrame = 3;
+                this.fps = 20;
+                this.frameTimer = 0;
+                this.frameInterval = 1000 / this.fps;
+
+                this.groundY = this.gameHeight - this.height - 80;
+            }
+
+            resize(width, height) {
+                this.gameWidth = width;
+                this.gameHeight = height;
+                this.groundY = this.gameHeight - this.height - 80;
+            }
+
+            update(input, deltaTime) {
+                if (input.keys.includes('Space') || input.keys.includes('swipe up')) {
+                    if (this.onGround()) {
+                        this.vy -= 22;
+                        this.currentState = 'JUMPING';
+                    }
+                } else if (input.keys.includes('ArrowDown') || input.keys.includes('swipe down')) {
+                    this.currentState = 'DUCKING';
+                } else if (this.onGround()) {
+                    this.currentState = 'RUNNING';
+                }
+
+                this.y += this.vy;
+                if (!this.onGround()) {
+                    this.vy += this.weight;
+                    if (this.currentState !== 'JUMPING') this.currentState = 'JUMPING';
+                } else {
+                    this.vy = 0;
+                    this.y = this.groundY;
+                }
+
+                if (this.frameTimer > this.frameInterval) {
+                    if (this.frameX < this.maxFrame) this.frameX++;
+                    else this.frameX = 0;
+                    this.frameTimer = 0;
+                } else {
+                    this.frameTimer += deltaTime;
+                }
+            }
+
+            draw(context) {
+                // Sprite sheet is 1024x462 with 2 rows
+                // Bottom row starts at y=231, moving up to 180 to include head
+                let sy = 180;
+                let sx = this.frameX * this.spriteWidth;
+
+                if (this.currentState === 'JUMPING') {
+                    sx = 3 * this.spriteWidth;
+                } else if (this.currentState === 'DUCKING') {
+                    sx = 4 * this.spriteWidth;
+                } else {
+                    if (this.frameX > 2) this.frameX = 0;
+                    sx = this.frameX * this.spriteWidth;
+                }
+
+                context.drawImage(
+                    this.image,
+                    sx, sy, this.spriteWidth, this.spriteHeight,
+                    this.x, this.y, this.width, this.height
+                );
+            }
+
+            onGround() {
+                return this.y >= this.groundY;
+            }
+        }
+
+        class Game {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.context = canvas.getContext('2d');
+                this.width = canvas.width;
+                this.height = canvas.height;
+
+                this.input = new InputHandler();
+                this.player = new Player(this.width, this.height);
+                this.background = new Background(this.width, this.height);
+
+                this.obstacles = [];
+                this.collectibles = [];
+                this.obstacleTimer = 0;
+                this.collectibleTimer = 0;
+                this.obstacleInterval = 2000;
+                this.randomInterval = Math.random() * 1000 + 1000;
+
+                this.speed = 5;
+                this.maxSpeed = 15;
+                this.score = 0;
+                this.highScore = localStorage.getItem('capitaoVerdeHighScore') || 0;
+
+                this.gameOver = false;
+                this.gameStarted = false;
+
+                this.ui = {
+                    score: document.getElementById('score'),
+                    startScreen: document.getElementById('start-screen'),
+                    gameOverScreen: document.getElementById('game-over-screen'),
+                    finalScore: document.getElementById('final-score'),
+                    highScore: document.getElementById('high-score'),
+                    restartBtn: document.getElementById('restart-btn')
+                };
+
+                this.ui.restartBtn.addEventListener('click', () => this.restart());
+
+                this.lastTime = 0;
+                this.animate(0);
+
+                window.addEventListener('keydown', e => {
+                    if (e.code === 'Space' && !this.gameStarted && !this.gameOver) {
+                        this.startGame();
+                    }
+                });
+                window.addEventListener('touchstart', () => {
+                    if (!this.gameStarted && !this.gameOver) {
+                        this.startGame();
+                    }
+                });
+
+                this.ui.highScore.innerText = this.highScore;
+            }
+
+            startGame() {
+                this.gameStarted = true;
+                this.ui.startScreen.classList.add('hidden');
+                this.score = 0;
+                this.obstacles = [];
+                this.collectibles = [];
+                this.speed = 5;
+                this.gameOver = false;
+                this.player.y = this.player.groundY;
+            }
+
+            restart() {
+                this.ui.gameOverScreen.classList.add('hidden');
+                this.startGame();
+            }
+
+            resize(width, height) {
+                this.width = width;
+                this.height = height;
+                this.player.resize(width, height);
+                this.background.gameWidth = width;
+                this.background.gameHeight = height;
+            }
+
+            handleObstacles(deltaTime) {
+                if (this.obstacleTimer > this.obstacleInterval) {
+                    this.obstacles.push(new Obstacle(this.width, this.height));
+                    this.obstacleTimer = 0;
+                    this.obstacleInterval = Math.random() * 1000 + 1500 - (this.speed * 20);
+                    if (this.obstacleInterval < 600) this.obstacleInterval = 600;
+                } else {
+                    this.obstacleTimer += deltaTime;
+                }
+
+                this.obstacles.forEach(obs => {
+                    obs.update(this.speed);
+                    obs.draw(this.context);
+                });
+
+                this.obstacles = this.obstacles.filter(obs => !obs.markedForDeletion);
+
+                if (this.collectibleTimer > 3000 + Math.random() * 2000) {
+                    this.collectibles.push(new Collectible(this.width, this.height));
+                    this.collectibleTimer = 0;
+                } else {
+                    this.collectibleTimer += deltaTime;
+                }
+
+                this.collectibles.forEach(col => {
+                    col.update(this.speed);
+                    col.draw(this.context);
+                });
+                this.collectibles = this.collectibles.filter(col => !col.markedForDeletion);
+            }
+
+            checkCollisions() {
+                this.obstacles.forEach(obs => {
+                    const padding = 20;
+                    if (
+                        this.player.x < obs.x + obs.width - padding &&
+                        this.player.x + this.player.width - padding > obs.x &&
+                        this.player.y < obs.y + obs.height - padding &&
+                        this.player.y + this.player.height - padding > obs.y
+                    ) {
+                        this.triggerGameOver();
+                    }
+                });
+
+                this.collectibles.forEach(col => {
+                    const padding = 10;
+                    if (
+                        this.player.x < col.x + col.width - padding &&
+                        this.player.x + this.player.width - padding > col.x &&
+                        this.player.y < col.y + col.height - padding &&
+                        this.player.y + this.player.height - padding > col.y
+                    ) {
+                        col.markedForDeletion = true;
+                        this.score += 50;
+                    }
+                });
+            }
+
+            triggerGameOver() {
+                this.gameOver = true;
+
+                if (this.score > this.highScore) {
+                    this.highScore = this.score;
+                    localStorage.setItem('capitaoVerdeHighScore', this.highScore);
+                }
+
+                this.ui.finalScore.innerText = Math.floor(this.score);
+                this.ui.highScore.innerText = Math.floor(this.highScore);
+                this.ui.gameOverScreen.classList.remove('hidden');
+            }
+
+            animate(timestamp) {
+                const deltaTime = timestamp - this.lastTime;
+                this.lastTime = timestamp;
+
+                this.context.clearRect(0, 0, this.width, this.height);
+
+                this.background.draw(this.context);
+                this.background.drawGround(this.context, this.gameStarted ? this.speed : 2);
+
+                this.player.draw(this.context);
+                this.player.update(this.input, deltaTime);
+
+                if (this.gameStarted && !this.gameOver) {
+                    this.handleObstacles(deltaTime);
+                    this.checkCollisions();
+
+                    this.score += deltaTime * 0.01;
+                    this.ui.score.innerText = 'Pontos: ' + Math.floor(this.score);
+
+                    if (this.speed < this.maxSpeed) {
+                        this.speed += 0.001;
+                    }
+                }
+
+
+
+                if (!this.gameOver) requestAnimationFrame(this.animate.bind(this));
+            }
+        }
+
+        window.addEventListener('load', () => {
+            const canvas = document.getElementById('gameCanvas');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            const game = new Game(canvas);
+            window.addEventListener('resize', () => {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                game.resize(canvas.width, canvas.height);
+            });
+        });
+    </script>
+</body>
+
+</html>

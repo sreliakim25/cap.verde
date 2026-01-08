@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Capitão Verde contra a Poluição</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui-layer">
+            <div id="score">Pontos: 0</div>
+            <div id="start-screen" class="screen">
+                <h1>Capitão Verde</h1>
+                <p>Ajude a limpar a cidade!</p>
+                <p class="instruction">Pressione ESPAÇO ou Toque para Pular</p>
+                <p class="instruction">Seta p/ Baixo para Deslizar</p>
+            </div>
+            <div id="game-over-screen" class="screen hidden">
+                <h1>Game Over</h1>
+                <p>A poluição venceu desta vez...</p>
+                <p>Lembre-se: Jogue o lixo no lixo!</p>
+                <p>Pontuação: <span id="final-score">0</span></p>
+                <p>Recorde: <span id="high-score">0</span></p>
+                <button id="restart-btn">Tentar Novamente</button>
+            </div>
+        </div>
+    </div>
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
